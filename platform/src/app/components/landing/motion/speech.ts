@@ -18,6 +18,7 @@ export function speakKorean(text: string, options: SpeechOptions = {}) {
   const engine = window.speechSynthesis;
   if (active) active.interrupt();
   else engine.cancel();
+  if (engine.paused) engine.resume();
   const speech = koreanUtterance(text, options.voice);
   speech.onstart = () => options.onStart?.();
   speech.onend = () => { if (active?.speech === speech) active = null; options.onEnd?.(); };

@@ -43,6 +43,7 @@ export async function POST(request: Request) {
         });
 
       const { data: saved, error: writeError } = await write.select("item_id").maybeSingle();
+      if (writeError?.code === "23503") return NextResponse.json({ error: "Такой карточки нет." }, { status: 404 });
       if (writeError) return failure();
       if (saved) return NextResponse.json({ ok: true });
     }

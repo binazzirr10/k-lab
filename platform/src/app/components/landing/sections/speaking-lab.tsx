@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useEffectEvent, useRef, useState } from "react";
 import { LayoutGroup } from "motion/react";
 import * as m from "motion/react-m";
 import type { Lang } from "@/lib/landing/lang";
@@ -11,7 +11,7 @@ import { AssembledPhrase } from "../motion/assemble";
 import { Gayageum } from "../motion/gayageum";
 import { speakKorean } from "../motion/speech";
 import { compareSyllables, usePracticeRecorder } from "./use-practice-recorder";
-import { countAttempt, useSpeakingQuota } from "./use-speaking-quota";
+import { useSpeakingQuota } from "./use-speaking-quota";
 import e from "./editorial.module.css";
 import s from "./speaking-lab.module.css";
 
@@ -53,10 +53,11 @@ export function SpeakingLab({ lang, phrases, standalone = false }: { lang: Lang;
   const cancelSpeech = useRef<(() => void) | null>(null);
   const { line, cue } = phrases[index];
   const { status, seconds, url, heard, recognition, canvas, start, stop, reset } = usePracticeRecorder();
-  const left = useSpeakingQuota();
+  const { left, recordAttempt } = useSpeakingQuota();
+  const onRecording = useEffectEvent(recordAttempt);
   const spent = left === 0 && (status === "idle" || status === "result" || status === "denied" || status === "error");
   useEffect(() => {
-    if (status === "recording") countAttempt();
+    if (status === "recording") onRecording();
   }, [status]);
   const busy = ["asking", "recording", "processing"].includes(status);
   useEffect(() => () => cancelSpeech.current?.(), []);
@@ -68,6 +69,7 @@ export function SpeakingLab({ lang, phrases, standalone = false }: { lang: Lang;
   const active = status === "recording";
   const progress = active ? Math.min(1, (seconds + 1) / 8) : position;
   function changePhrase(i: number) {
+    if (i === index) return;
     cancelSpeech.current?.();
     reset();
     setIndex(i);

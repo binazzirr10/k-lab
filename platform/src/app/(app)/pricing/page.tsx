@@ -4,7 +4,7 @@ import { currentUser } from "@clerk/nextjs/server";
 import { AppNav } from "@/app/components/app-nav";
 import { AuthActions } from "@/app/components/auth-actions";
 import { PlanCards } from "@/app/components/plan-cards";
-import { PlanRequest } from "@/app/components/plan-request";
+import { PlanRequest, PlanRequestProvider } from "@/app/components/plan-request";
 import styles from "@/app/components/motion-kit/reference.module.css";
 import { signInFor } from "@/lib/sign-in";
 import { activePlan, comparison, type Plan } from "@/lib/plans";
@@ -28,7 +28,7 @@ export default async function PricingPage() {
     }
     if (!user) return <Link className="plan-action" href={signInFor("/pricing")}>Войти и оставить заявку</Link>;
     if (active === "pro_plus") return <p className="plan-current">Входит в Pro+</p>;
-    return <PlanRequest plan={plan.id} initialSent={requested === plan.id}
+    return <PlanRequest plan={plan.id}
       label={plan.id === "pro" ? "Оставить заявку на Pro" : "Оставить заявку на Pro+"} />;
   }
 
@@ -36,7 +36,9 @@ export default async function PricingPage() {
     <AppNav active="pricing"><AuthActions /></AppNav>
     <main className={styles.main}>
       <header className={styles.hero}><h1>Тарифы</h1><p>Начни бесплатно. Pro открывает все K-Drama сцены и убирает дневной лимит Speaking. Pro+ добавляет инструменты University Lab.</p></header>
-      <PlanCards lang="ru" action={action} />
+      <PlanRequestProvider key={user?.id} initialPending={requested === "pro" || requested === "pro_plus" ? requested : null}>
+        <PlanCards lang="ru" action={action} />
+      </PlanRequestProvider>
       <p className="plan-note">Онлайн-оплаты пока нет. Заявка ничего не списывает: команда K‑Lab свяжется с тобой по почте аккаунта и откроет доступ после оплаты. Пункты с пометкой «скоро» ещё не готовы.</p>
       <section className={styles.panel}>
         <h2>Что входит</h2>

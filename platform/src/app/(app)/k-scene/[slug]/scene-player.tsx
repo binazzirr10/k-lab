@@ -4,7 +4,7 @@ import { Fragment, useEffect, useRef, useState, ViewTransition } from "react";
 import { AnimatePresence, m } from "motion/react";
 import { useReducedMotion } from "@/app/components/landing/motion";
 import { MotionScope, spring } from "@/app/components/motion-kit/motion";
-import { koreanUtterance } from "@/lib/korean-voice";
+import { koreanUtterance, resetSpeech } from "@/lib/korean-voice";
 import type { KScene } from "@/lib/k-scenes";
 
 function SubtitleText({ line, lineNumber, total, romanization, animateWords = false }: {
@@ -64,7 +64,7 @@ export function ScenePlayer({ scene, romanization = [] }: { scene: KScene; roman
     const { text, voice: voiceType } = scene.lines[index];
     activeUtterance.current = null;
     setSpeaking(null);
-    window.speechSynthesis.cancel();
+    resetSpeech(window.speechSynthesis);
     const utterance = koreanUtterance(text, voiceType);
     activeUtterance.current = utterance;
     utterance.onstart = () => {
@@ -76,6 +76,16 @@ export function ScenePlayer({ scene, romanization = [] }: { scene: KScene; roman
       setSpeaking(null);
     };
     window.speechSynthesis.speak(utterance);
+  }
+
+  function selectLine(index: number, play = false) {
+    if (play) speak(index);
+    else if (index !== current && activeUtterance.current) {
+      activeUtterance.current = null;
+      setSpeaking(null);
+      window.speechSynthesis.cancel();
+    }
+    setCurrent(index);
   }
 
   async function finish() {
@@ -124,8 +134,8 @@ export function ScenePlayer({ scene, romanization = [] }: { scene: KScene; roman
         </MotionScope>
       </section>
     </ViewTransition>
-    <div className="scene-controls"><button className="primary" onClick={() => speak(current)}>▶ СЛУШАТЬ РЕПЛИКУ</button><button onClick={() => setCurrent((value) => Math.max(0, value - 1))} disabled={current === 0}>← НАЗАД</button><button onClick={() => setCurrent((value) => Math.min(scene.lines.length - 1, value + 1))} disabled={current === scene.lines.length - 1}>ДАЛЬШЕ →</button><a href={`/speaking?phrase=${encodeURIComponent(line.text)}`}>ЗАПИСАТЬ В SPEAKING LAB →</a>{current === scene.lines.length - 1 && <button className="primary" disabled={saving} onClick={finish}>{saving ? "СОХРАНЯЕМ…" : "ЗАВЕРШИТЬ СЦЕНУ ✓"}</button>}</div>
+    <div className="scene-controls"><button className="primary" onClick={() => speak(current)}>▶ СЛУШАТЬ РЕПЛИКУ</button><button onClick={() => selectLine(current - 1)} disabled={current === 0}>← НАЗАД</button><button onClick={() => selectLine(current + 1)} disabled={current === scene.lines.length - 1}>ДАЛЬШЕ →</button><a href={`/speaking?phrase=${encodeURIComponent(line.text)}`}>ЗАПИСАТЬ В SPEAKING LAB →</a>{current === scene.lines.length - 1 && <button className="primary" disabled={saving} onClick={finish}>{saving ? "СОХРАНЯЕМ…" : "ЗАВЕРШИТЬ СЦЕНУ ✓"}</button>}</div>
     <div className="scene-result" role="status">{done && <p className="scene-note">Готово, прохождение сцены сохранено. Её можно открыть ещё раз в любое время.</p>}{saveError && <p className="scene-note">Не удалось сохранить прохождение. Нажми «Завершить сцену» ещё раз.</p>}</div>
-    <section className="scene-script"><h2>Все реплики</h2>{scene.lines.map((item, index) => <div className={`scene-line ${index === current ? "active" : ""}${speaking === index ? " speaking" : ""}`} key={`${item.speaker}-${index}`}><small aria-current={index === current ? "step" : undefined}>{item.speaker}</small><div><b>{item.text}</b>{romanization[index] && <i className="scene-roman">{romanization[index]}</i>}<span>{item.translation}</span></div><button aria-label={`Слушать реплику ${index + 1}`} onClick={() => { setCurrent(index); speak(index); }}>🔊</button></div>)}</section>
+    <section className="scene-script"><h2>Все реплики</h2>{scene.lines.map((item, index) => <div className={`scene-line ${index === current ? "active" : ""}${speaking === index ? " speaking" : ""}`} key={`${item.speaker}-${index}`}><small aria-current={index === current ? "step" : undefined}>{item.speaker}</small><div><b>{item.text}</b>{romanization[index] && <i className="scene-roman">{romanization[index]}</i>}<span>{item.translation}</span></div><button aria-label={`Слушать реплику ${index + 1}`} onClick={() => selectLine(index, true)}>🔊</button></div>)}</section>
   </>;
 }

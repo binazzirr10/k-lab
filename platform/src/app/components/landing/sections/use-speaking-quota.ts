@@ -4,38 +4,60 @@ import { activePlan, FREE_SPEAKING_PER_DAY } from "@/lib/plans";
 
 const key = "klab-speaking-day";
 const signals = new EventTarget();
-let memory = "";
+const memory = new Map<string, string>();
 
 const today = () => new Date().toLocaleDateString("en-CA");
 
-function read() {
-  try { memory = localStorage.getItem(key) ?? memory; } catch { /* Kept for this visit only. */ }
-  const [day, count] = memory.split(":");
+function read(storageKey: string) {
+  let value = memory.get(storageKey);
+  if (value === undefined) {
+    try { value = localStorage.getItem(storageKey) ?? ""; } catch { /* Kept for this visit only. */ }
+  }
+  const [day, count] = (value ?? "").split(":");
   return day === today() ? Math.max(0, Number(count) || 0) : 0;
 }
 
 function subscribe(callback: () => void) {
+  let timer: number;
+  function schedule() {
+    const midnight = new Date();
+    midnight.setHours(24, 0, 0, 0);
+    timer = window.setTimeout(refresh, Math.max(1, midnight.getTime() - Date.now()));
+  }
+  function refresh() {
+    window.clearTimeout(timer);
+    callback();
+    schedule();
+  }
+  schedule();
+  document.addEventListener("visibilitychange", refresh);
   window.addEventListener("storage", callback);
   signals.addEventListener("change", callback);
   return () => {
+    window.clearTimeout(timer);
+    document.removeEventListener("visibilitychange", refresh);
     window.removeEventListener("storage", callback);
     signals.removeEventListener("change", callback);
   };
 }
 
-export function countAttempt() {
-  memory = `${today()}:${read() + 1}`;
-  try { localStorage.setItem(key, memory); } catch { /* Kept for this visit only. */ }
+function countAttempt(storageKey: string) {
+  const value = `${today()}:${read(storageKey) + 1}`;
+  try { localStorage.setItem(storageKey, value); memory.delete(storageKey); }
+  catch { memory.set(storageKey, value); }
   signals.dispatchEvent(new Event("change"));
 }
 
-const useClerkPlan = () => activePlan(useUser().user?.publicMetadata).plan;
-const useFreePlan = () => "free" as const;
-const usePlan = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ? useClerkPlan : useFreePlan;
+const useGuest = () => undefined;
+const useClerkUser = () => useUser().user;
+const useAccount = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ? useClerkUser : useGuest;
 
-/** How many recordings are left today, or null when the plan has no limit. */
 export function useSpeakingQuota() {
-  const plan = usePlan();
-  const used = useSyncExternalStore(subscribe, read, () => 0);
-  return plan === "free" ? Math.max(0, FREE_SPEAKING_PER_DAY - used) : null;
+  const user = useAccount();
+  const storageKey = `${key}:${user?.id ?? "guest"}`;
+  const used = useSyncExternalStore(subscribe, () => read(storageKey), () => 0);
+  return {
+    left: activePlan(user?.publicMetadata).plan === "free" ? Math.max(0, FREE_SPEAKING_PER_DAY - used) : null,
+    recordAttempt: () => countAttempt(storageKey),
+  };
 }

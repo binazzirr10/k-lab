@@ -43,6 +43,11 @@ export function koreanUtterance(text: string, speaker?: Speaker) {
 export function sayKorean(text: string) {
   const engine = synthesis();
   if (!engine) return;
-  engine.cancel();
+  resetSpeech(engine);
   engine.speak(koreanUtterance(text));
+}
+
+export function resetSpeech(engine: SpeechSynthesis) {
+  engine.cancel();
+  if (engine.paused) engine.resume();
 }

@@ -11,6 +11,7 @@ import { KTutor } from "@/app/components/k-tutor";
 import { getOrCreateStudentProfile } from "@/lib/profile";
 
 const weekNames = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+const localDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Almaty", year: "numeric", month: "2-digit", day: "2-digit" });
 
 const paths = [
   { number: "Уроки", title: "Список уроков курса", note: "Открыть первый урок →", href: "/learn/lesson-01-introduction" },
@@ -19,24 +20,24 @@ const paths = [
 ];
 
 
-async function getLearningStats(userId: string) {
+async function getLearningStats(userId: string, today: Date) {
   try {
     const { createServerSupabaseClient } = await import("@/lib/supabase/server");
     const supabase = await createServerSupabaseClient();
     const [{ data: lessons, error: lessonsError }, { count: speakingAttempts, error: speakingError }] = await Promise.all([
-      supabase.from("lesson_progress").select("lesson_id, status, progress_percent, xp_earned, updated_at").eq("user_id", userId),
+      supabase.from("lesson_progress").select("lesson_id, status, progress_percent, xp_earned, completed_at").eq("user_id", userId),
       supabase.from("speaking_attempts").select("id", { count: "exact", head: true }).eq("user_id", userId),
     ]);
 
     if (lessonsError || speakingError) throw new Error("Progress is unavailable");
     const completed = (lessons ?? []).filter((lesson) => lesson.status === "completed");
     const totalXp = (lessons ?? []).reduce((sum, lesson) => sum + Number(lesson.xp_earned || 0), 0);
-    const practicedDates = new Set((lessons ?? []).map((lesson) => new Date(lesson.updated_at).toLocaleDateString("en-CA", { timeZone: "Asia/Oral" })));
+    const practicedDates = new Set(completed.flatMap((lesson) => lesson.completed_at ? [localDay.format(new Date(lesson.completed_at))] : []));
     let streak = 0;
-    const cursor = new Date();
-    while (practicedDates.has(cursor.toLocaleDateString("en-CA", { timeZone: "Asia/Oral" }))) {
+    const cursor = new Date(today);
+    while (practicedDates.has(cursor.toISOString().slice(0, 10))) {
       streak += 1;
-      cursor.setDate(cursor.getDate() - 1);
+      cursor.setUTCDate(cursor.getUTCDate() - 1);
     }
 
     const firstLesson = (lessons ?? []).find((lesson) => lesson.lesson_id === "a1000000-0000-4000-8000-000000000101");
@@ -60,9 +61,10 @@ export default async function StudioPage() {
   const clerkName = user?.firstName || user?.username || "Ученик";
   const profileResult = await getOrCreateStudentProfile({ userId, displayName: clerkName, avatarUrl: user?.imageUrl ?? null }).catch(() => ({ profile: null, connected: false }));
   const name = profileResult.profile?.display_name || clerkName;
-  const [stats, lab] = await Promise.all([getLearningStats(userId), loadUniversityLab(userId)]);
+  const today = new Date(`${localDay.format(new Date())}T00:00:00Z`);
+  const [stats, lab] = await Promise.all([getLearningStats(userId, today), loadUniversityLab(userId)]);
   const xpToNext = 250 - (stats.totalXp % 250 || 0);
-  const todayIndex = (new Date().getDay() + 6) % 7;
+  const todayIndex = (today.getUTCDay() + 6) % 7;
   const nextLesson = stats.fourthLessonProgress === 100
     ? { title: "Checkpoint 01", description: "Итоговый тест по четырём урокам: 50 баллов и +50 XP.", href: "/checkpoint/section-01" }
     : stats.thirdLessonProgress === 100
