@@ -6,9 +6,9 @@ import { activePlan, nextExpiry } from "@/lib/plans";
 
 const userId = z.string().regex(/^user_[A-Za-z0-9]{1,64}$/);
 const schema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("grant"), userId, plan: paidPlanSchema, months: z.union([z.literal(1), z.literal(3), z.literal(12)]) }),
+  z.object({ action: z.literal("grant"), userId, plan: paidPlanSchema, requestPlan: paidPlanSchema.nullable(), months: z.union([z.literal(1), z.literal(3), z.literal(12)]) }),
   z.object({ action: z.literal("revoke"), userId }),
-  z.object({ action: z.literal("dismiss"), userId }),
+  z.object({ action: z.literal("dismiss"), userId, requestPlan: paidPlanSchema }),
 ]);
 
 export async function POST(request: Request) {
@@ -23,15 +23,21 @@ export async function POST(request: Request) {
   try {
     const { users } = await clerkClient();
     const input = parsed.data;
-    if (input.action === "dismiss") {
-      await users.updateUserMetadata(input.userId, { privateMetadata: { planRequest: null } });
-    } else if (input.action === "revoke") {
+    if (input.action === "revoke") {
       await users.updateUserMetadata(input.userId, { publicMetadata: { plan: null, planUntil: null } });
     } else {
-      const current = activePlan((await users.getUser(input.userId)).publicMetadata);
+      const student = await users.getUser(input.userId);
+      const pending = (student.privateMetadata.planRequest as { plan?: unknown } | null)?.plan;
+      const request = paidPlanSchema.safeParse(pending);
+      if ((request.data ?? null) !== input.requestPlan) {
+        return NextResponse.json({ error: "Ученик изменил заявку. Обнови страницу." }, { status: 409 });
+      }
+      const current = activePlan(student.publicMetadata);
       await users.updateUserMetadata(input.userId, {
-        publicMetadata: { plan: input.plan, planUntil: nextExpiry(current, input.plan, input.months) },
-        privateMetadata: { planRequest: null },
+        ...(input.action === "grant" && {
+          publicMetadata: { plan: input.plan, planUntil: nextExpiry(current, input.plan, input.months) },
+        }),
+        ...(input.requestPlan !== null && { privateMetadata: { planRequest: null } }),
       });
     }
     return NextResponse.json({ ok: true });

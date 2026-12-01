@@ -21,13 +21,17 @@ export async function POST(request: Request) {
     const supabase = await createServerSupabaseClient();
     const { data: lesson, error: lessonError } = await supabase
       .from("lessons")
-      .select("xp_reward")
+      .select("slug, xp_reward")
       .eq("id", lessonId)
       .eq("is_published", true)
       .maybeSingle();
 
     if (lessonError) return failure();
     if (!lesson) return NextResponse.json({ error: "Некорректные данные урока." }, { status: 404 });
+    const minimum = lesson.slug === "checkpoint-01" ? 70 : 66;
+    if (score < minimum) {
+      return NextResponse.json({ error: `Для прохождения нужно набрать хотя бы ${minimum}%. Попробуй ещё раз.` }, { status: 422 });
+    }
 
     const key = { user_id: userId, lesson_id: lessonId };
     const completedAt = new Date().toISOString();

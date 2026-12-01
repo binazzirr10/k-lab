@@ -14,6 +14,7 @@ import s from "./university-lab.module.css";
 
 type Lab = { saved: string[]; planner: Planner };
 type Props = Lab & {
+  revision: string | null;
   connected: boolean;
   signedIn: boolean;
   pro: boolean;
@@ -43,12 +44,41 @@ function daysLeft(deadline: string, today: string) {
   return `${left} ${form === "one" ? "день" : form === "few" ? "дня" : "дней"}`;
 }
 
-/** Saves one request at a time and always ends with the latest state. */
-function useAutosave(initial: Lab, enabled: boolean, pro: boolean) {
+function mergeSelection(base: string[], local: string[], remote: string[], limit = Infinity) {
+  const added = local.filter((id) => !base.includes(id));
+  const kept = remote.filter((id) => !added.includes(id) && (!base.includes(id) || local.includes(id)));
+  return [...kept.slice(0, limit - added.length), ...added];
+}
+
+function mergeLab(base: Lab, local: Lab, remote: Lab): Lab {
+  const entries = { ...remote.planner.entries };
+  for (const [id, entry] of Object.entries(local.planner.entries)) {
+    const previous = base.planner.entries[id] ?? emptyEntry;
+    const latest = entries[id] ?? emptyEntry;
+    if (entry.status === previous.status && entry.deadline === previous.deadline && entry.note === previous.note) continue;
+    entries[id] = {
+      status: entry.status === previous.status ? latest.status : entry.status,
+      deadline: entry.deadline === previous.deadline ? latest.deadline : entry.deadline,
+      note: entry.note === previous.note ? latest.note : entry.note,
+    };
+  }
+  return {
+    saved: mergeSelection(base.saved, local.saved, remote.saved),
+    planner: {
+      field: base.planner.field === local.planner.field ? remote.planner.field : local.planner.field,
+      city: base.planner.city === local.planner.city ? remote.planner.city : local.planner.city,
+      compare: mergeSelection(base.planner.compare, local.planner.compare, remote.planner.compare, COMPARE_LIMIT),
+      done: mergeSelection(base.planner.done, local.planner.done, remote.planner.done),
+      entries,
+    },
+  };
+}
+
+function useAutosave(initial: Lab, revision: string | null, enabled: boolean, pro: boolean) {
   const [lab, setLab] = useState(initial);
   const [state, setState] = useState<SaveState>("idle");
   const [saveGeneration, setSaveGeneration] = useState(0);
-  const work = useRef({ latest: initial, timer: 0, running: false, dirty: false });
+  const work = useRef({ confirmed: initial, latest: initial, revision, timer: 0, running: false, dirty: false });
 
   async function flush() {
     const job = work.current;
@@ -57,21 +87,39 @@ function useAutosave(initial: Lab, enabled: boolean, pro: boolean) {
     job.running = true;
     job.dirty = false;
     setState("saving");
-    let ok = false;
+    const base = job.confirmed;
+    const desired = job.latest;
+    let current = desired;
+    let revision = job.revision;
     try {
-      const response = await fetch("/api/universities", {
-        method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(pro ? job.latest : { saved: job.latest.saved }),
-      });
-      ok = response.ok;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const response = await fetch("/api/universities", {
+          method: "PUT", keepalive: true,
+          headers: { "Content-Type": "application/json", "If-Match": JSON.stringify(revision ?? "new") },
+          body: JSON.stringify(pro ? current : { saved: current.saved }),
+        });
+        if (response.ok) {
+          job.revision = (await response.json()).revision;
+          job.confirmed = current;
+          job.latest = job.dirty ? mergeLab(desired, job.latest, current) : current;
+          setLab(job.latest);
+          job.running = false;
+          if (job.dirty) void flush();
+          else {
+            setSaveGeneration((generation) => generation + 1);
+            setState("saved");
+          }
+          return;
+        }
+        if (response.status !== 412) break;
+        const remote: { saved: string[]; planner?: Planner; revision: string | null } = await response.json();
+        revision = remote.revision;
+        current = mergeLab(base, desired, { saved: remote.saved, planner: remote.planner ?? base.planner });
+      }
     } catch { /* Reported below. */ }
     job.running = false;
-    if (!ok) { job.dirty = true; setState("error"); return; }
-    if (job.dirty) void flush();
-    else {
-      setSaveGeneration((generation) => generation + 1);
-      setState("saved");
-    }
+    job.dirty = true;
+    setState("error");
   }
   const save = useRef(flush);
   useEffect(() => { save.current = flush; });
@@ -97,7 +145,7 @@ function useAutosave(initial: Lab, enabled: boolean, pro: boolean) {
   return { lab, change, state, saveGeneration, retry: () => void save.current() };
 }
 
-export function UniversityLab({ saved: initialSaved, planner: initialPlanner, connected, signedIn, pro, today, thumbnails }: Props) {
+export function UniversityLab({ saved: initialSaved, planner: initialPlanner, revision, connected, signedIn, pro, today, thumbnails }: Props) {
   const main = useRef<HTMLElement>(null);
   const runtime = useUniversityMotion(main);
   const Presence = runtime?.AnimatePresence ?? StaticPresence;
@@ -108,7 +156,7 @@ export function UniversityLab({ saved: initialSaved, planner: initialPlanner, co
     layout: "position" as const, initial: rowStart, animate: rowEntrance, exit: rowExit,
     transition: { ...runtime.spring, opacity: { duration: .24 } },
   } : {};
-  const { lab, change, state, saveGeneration, retry } = useAutosave({ saved: initialSaved, planner: initialPlanner }, signedIn && connected, pro);
+  const { lab, change, state, saveGeneration, retry } = useAutosave({ saved: initialSaved, planner: initialPlanner }, revision, signedIn && connected, pro);
   const { saved, planner } = lab;
   const [catalogReturn] = useState(getCatalogReturn);
   const [query, setQuery] = useState(catalogReturn?.departure?.filters.query ?? "");
@@ -140,7 +188,7 @@ export function UniversityLab({ saved: initialSaved, planner: initialPlanner, co
 
   const needle = query.trim().toLowerCase();
   const shown = universityCatalog.filter((item) => (!city || item.city.includes(city)) && (!field || item.fields.includes(field))
-    && (!needle || `${item.name} ${item.korean} ${item.city} ${item.about}`.toLowerCase().includes(needle)));
+    && (!needle || `${item.name} ${item.korean} ${item.city} ${item.about} ${item.fields.map(fieldName).join(" ")}`.toLowerCase().includes(needle)));
   const catalogLayout = shown.map(({ id }) => id).join(",");
   const ready = readiness(planner.done);
   const next = saved.map((id) => planner.entries[id]?.deadline).filter((date): date is string => !!date && date >= today).sort()[0];

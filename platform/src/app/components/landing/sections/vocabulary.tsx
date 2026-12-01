@@ -63,6 +63,11 @@ export function VocabularyDeck({ lang }: { lang: Lang }) {
   const deck = useRef<HTMLDivElement>(null);
   const strokes = useRef<HTMLDivElement>(null);
   const id = queue.find((candidate) => !progress.known.includes(candidate));
+  const [previousId, setPreviousId] = useState(id);
+  if (previousId !== id) {
+    setPreviousId(id);
+    setFlipped(false);
+  }
   const word = landingWords.find((candidate) => candidate.id === id);
   useEffect(() => () => audio.current?.(), []);
 

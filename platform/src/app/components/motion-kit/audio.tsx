@@ -1,15 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { koreanUtterance } from "@/lib/korean-voice";
+import { koreanUtterance, resetSpeech } from "@/lib/korean-voice";
 
 let activeUtterance: SpeechSynthesisUtterance | undefined;
 
 export function speakKorean(text: string, onEnd?: () => void, onError?: () => void, onCancel?: () => void) {
   if (!("speechSynthesis" in window)) { onError?.(); return; }
   const synthesis = window.speechSynthesis;
-  synthesis.cancel();
-  if (synthesis.paused) synthesis.resume();
+  resetSpeech(synthesis);
   const utterance = koreanUtterance(text);
   activeUtterance = utterance;
   utterance.onend = () => {

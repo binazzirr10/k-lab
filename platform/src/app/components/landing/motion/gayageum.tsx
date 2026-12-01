@@ -102,10 +102,10 @@ export function Gayageum({ pulse, quiet }: { pulse: number; quiet: boolean }) {
     };
     const wake = () => { if (!frame) frame = requestAnimationFrame(draw); };
     const pluck = (index: number, x: number, force: number, sound: boolean) => {
+      if (sound && !silent.current) voice.play(index, force);
       if (reduced) return;
       plucks[index].push({ at: performance.now(), x: Math.min(.97, Math.max(.03, x)), force });
       if (plucks[index].length > 3) plucks[index].shift();
-      if (sound && !silent.current) voice.play(index, force);
       wake();
     };
     const resize = new ResizeObserver(([entry]) => {
@@ -143,7 +143,7 @@ export function Gayageum({ pulse, quiet }: { pulse: number; quiet: boolean }) {
     canvas.addEventListener("pointerdown", press);
     canvas.addEventListener("pointerleave", leave);
     const timers: number[] = [];
-    strum.current = (from) => tuning.forEach((_, i) => timers.push(window.setTimeout(() =>
+    strum.current = reduced ? null : (from) => tuning.forEach((_, i) => timers.push(window.setTimeout(() =>
       pluck((from + i) % tuning.length, .25 + (i % 5) * .12, .75, false), i * 52)));
     return () => {
       strum.current = null;
